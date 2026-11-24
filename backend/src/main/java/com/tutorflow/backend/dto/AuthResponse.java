@@ -16,5 +16,8 @@ public class AuthResponse {
     private String email;
     private String businessName;
     private String teachingCategory;
+    private String timezone;
+    private String locale;
+    private boolean onboardingCompleted;
 }
 

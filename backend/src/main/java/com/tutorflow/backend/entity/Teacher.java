@@ -40,6 +40,14 @@ public class Teacher implements UserDetails {
     @Column(nullable = false)
     private String teachingCategory;
 
+    private String timezone;
+
+    private String locale;
+
+    @Builder.Default
+    @Column(nullable = false)
+    private Integer tokenVersion = 0;
+
     @CreationTimestamp
     @Column(updatable = false)
     private LocalDateTime createdAt;

@@ -30,5 +30,9 @@ public class RegisterRequest {
 
     @NotBlank(message = "Teaching category is mandatory")
     private String teachingCategory;
+
+    private String timezone;
+
+    private String locale;
 }
 

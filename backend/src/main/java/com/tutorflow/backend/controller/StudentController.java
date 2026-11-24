@@ -28,13 +28,16 @@ public class StudentController {
         if (search != null && branchId != null) {
             return ResponseEntity.ok(studentService.searchStudentsByName(branchId, search, teacher));
         }
+        if (search != null && !search.isBlank()) {
+            return ResponseEntity.ok(studentService.searchStudents(search, teacher));
+        }
         if (batchId != null) {
             return ResponseEntity.ok(studentService.getStudentsByBatch(batchId, teacher));
         }
         if (branchId != null) {
             return ResponseEntity.ok(studentService.getStudentsByBranch(branchId, teacher));
         }
-        return ResponseEntity.badRequest().build();
+        return ResponseEntity.ok(studentService.getAllStudents(teacher));
     }
 
     @GetMapping("/{id}")

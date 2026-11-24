@@ -42,8 +42,12 @@ public class JwtService {
     }
 
     public String generateToken(Map<String, Object> extraClaims, UserDetails userDetails) {
+        Map<String, Object> claims = new HashMap<>(extraClaims);
+        if (userDetails instanceof com.tutorflow.backend.entity.Teacher teacher) {
+            claims.put("tv", teacher.getTokenVersion() == null ? 0 : teacher.getTokenVersion());
+        }
         return Jwts.builder()
-                .claims(extraClaims)
+                .claims(claims)
                 .subject(userDetails.getUsername())
                 .issuedAt(new Date(System.currentTimeMillis()))
                 .expiration(new Date(System.currentTimeMillis() + jwtExpiration))
@@ -53,7 +57,15 @@ public class JwtService {
 
     public boolean isTokenValid(String token, UserDetails userDetails) {
         final String username = extractUsername(token);
-        return (username.equals(userDetails.getUsername())) && !isTokenExpired(token);
+        if (!username.equals(userDetails.getUsername()) || isTokenExpired(token)) {
+            return false;
+        }
+        if (userDetails instanceof com.tutorflow.backend.entity.Teacher teacher) {
+            Integer tokenVersion = extractClaim(token, claims -> claims.get("tv", Integer.class));
+            int currentVersion = teacher.getTokenVersion() == null ? 0 : teacher.getTokenVersion();
+            return (tokenVersion == null ? 0 : tokenVersion) == currentVersion;
+        }
+        return true;
     }
 
     private boolean isTokenExpired(String token) {

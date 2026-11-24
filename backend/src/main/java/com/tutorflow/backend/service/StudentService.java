@@ -17,6 +17,7 @@ import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
+@Transactional(readOnly = true)
 public class StudentService {
 
     private final StudentRepository studentRepository;
@@ -26,6 +27,37 @@ public class StudentService {
     public List<StudentDTO> getStudentsByBranch(Long branchId, Teacher teacher) {
         return studentRepository.findByBranchIdAndTeacherId(branchId, teacher.getId())
                 .stream()
+                .map(this::mapToDTO)
+                .collect(Collectors.toList());
+    }
+
+    public List<StudentDTO> getAllStudents(Teacher teacher) {
+        return studentRepository.findByTeacherIdOrderByFullNameAsc(teacher.getId())
+                .stream()
+                .map(this::mapToDTO)
+                .collect(Collectors.toList());
+    }
+
+    public List<StudentDTO> searchStudents(String query, Teacher teacher) {
+        return studentRepository.findByTeacherIdAndFullNameContainingIgnoreCaseOrderByFullNameAsc(teacher.getId(), query)
+                .stream()
+                .map(this::mapToDTO)
+                .collect(Collectors.toList());
+    }
+
+    public long countStudents(Teacher teacher) {
+        return studentRepository.countByTeacherId(teacher.getId());
+    }
+
+    public List<StudentDTO> findDuplicates(Teacher teacher, String fullName, String contactNumber) {
+        if (fullName == null || contactNumber == null) {
+            return List.of();
+        }
+        String digits = contactNumber.replaceAll("[^0-9]", "");
+        return studentRepository.findByTeacherIdAndFullNameIgnoreCase(teacher.getId(), fullName)
+                .stream()
+                .filter(student -> student.getContactNumber() != null
+                        && student.getContactNumber().replaceAll("[^0-9]", "").equals(digits))
                 .map(this::mapToDTO)
                 .collect(Collectors.toList());
     }
