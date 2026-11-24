@@ -24,7 +24,9 @@ export default function Login() {
     try {
       const res = await api.post('/auth/login', form);
       login(res.data);
-      navigate('/ai-assistant', { replace: true });
+      navigate(res.data.onboardingCompleted === false ? '/onboarding' : '/ai-assistant', {
+        replace: true,
+      });
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {

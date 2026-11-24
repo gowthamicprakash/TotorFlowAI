@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   User,
@@ -8,7 +8,6 @@ import {
   ShieldCheck,
   Volume2,
   CheckCircle2,
-  Info,
   ChevronRight,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -17,19 +16,41 @@ import {
   Badge,
   Button,
   Card,
+  ErrorBanner,
   Field,
   Input,
   PageHeader,
   Select,
 } from '../components/ui';
-import { cn, formatDate } from '../utils/format';
+import api from '../services/api';
+import { cn, getErrorMessage } from '../utils/format';
 import { getVoicePrefs, saveVoicePrefs } from '../utils/voicePrefs';
+import {
+  LOCALES,
+  TEACHING_CATEGORIES,
+  TIMEZONES,
+  profileFormFromUser,
+} from '../utils/profile';
 
 export default function Settings() {
-  const { user, branches, selectedBranch, changeBranch, logout } = useApp();
+  const { user, branches, selectedBranch, changeBranch, updateUser, refreshProfile, logout } = useApp();
   const toast = useToast();
   const navigate = useNavigate();
   const [voicePrefs, setVoicePrefs] = useState(() => getVoicePrefs());
+  const [profile, setProfile] = useState(() => profileFormFromUser(user));
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState('');
+
+  useEffect(() => {
+    setProfile(profileFormFromUser(user));
+  }, [
+    user?.teacherId,
+    user?.fullName,
+    user?.businessName,
+    user?.teachingCategory,
+    user?.timezone,
+    user?.locale,
+  ]);
 
   const updateVoice = (patch) => {
     const next = { ...voicePrefs, ...patch };
@@ -38,10 +59,39 @@ export default function Settings() {
     toast.success('Voice preference saved.');
   };
 
-  const handleLogout = () => {
-    logout();
+  const updateField = (field) => (event) =>
+    setProfile((current) => ({ ...current, [field]: event.target.value }));
+
+  const handleProfileSubmit = async (event) => {
+    event.preventDefault();
+    setProfileError('');
+    if (!profile.fullName.trim() || !profile.businessName.trim()) {
+      setProfileError('Your name and business name are required.');
+      return;
+    }
+    setProfileSaving(true);
+    try {
+      const res = await api.put('/onboarding', profile);
+      updateUser(res.data);
+      await refreshProfile();
+      toast.success('Your teaching profile has been updated.');
+    } catch (err) {
+      setProfileError(getErrorMessage(err));
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await logout();
     navigate('/login');
   };
+
+  const categories = TEACHING_CATEGORIES.includes(profile.teachingCategory)
+    ? TEACHING_CATEGORIES
+    : [profile.teachingCategory, ...TEACHING_CATEGORIES].filter(Boolean);
+
+  const onboardingComplete = user?.onboardingCompleted ?? true;
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -53,94 +103,149 @@ export default function Settings() {
         }
         title="Settings"
         subtitle="Your teacher account, business profile, branches and voice preferences."
+        actions={
+          <Badge tone={onboardingComplete ? 'emerald' : 'amber'}>
+            {onboardingComplete ? 'Onboarding complete' : 'Onboarding incomplete'}
+          </Badge>
+        }
       />
 
+      <form onSubmit={handleProfileSubmit} className="contents">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <Card>
+            <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+              <div className="rounded-lg bg-indigo-50 p-1.5 text-indigo-600">
+                <User className="h-4 w-4" />
+              </div>
+              <h2 className="text-sm font-bold text-slate-900">Teacher profile</h2>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              <Field label="Full name" required>
+                <Input
+                  required
+                  autoComplete="name"
+                  value={profile.fullName}
+                  onChange={updateField('fullName')}
+                />
+              </Field>
+              <Field label="Email address">
+                <Input value={user?.email || ''} disabled />
+              </Field>
+              <div className="flex items-start gap-2 rounded-xl border border-indigo-100 bg-indigo-50/60 px-3 py-2.5 text-[11px] text-indigo-700">
+                <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>Profile changes are saved to your authenticated workspace.</span>
+              </div>
+            </div>
+          </Card>
+
+          <Card>
+            <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+              <div className="rounded-lg bg-purple-50 p-1.5 text-purple-600">
+                <Building2 className="h-4 w-4" />
+              </div>
+              <h2 className="text-sm font-bold text-slate-900">Business profile</h2>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              {!onboardingComplete && (
+                <ErrorBanner message="Complete your business details to finish onboarding." />
+              )}
+              {profileError && (
+                <ErrorBanner message={profileError} onDismiss={() => setProfileError('')} />
+              )}
+
+              <Field label="Business or academy name" required>
+                <Input
+                  required
+                  value={profile.businessName}
+                  onChange={updateField('businessName')}
+                />
+              </Field>
+
+              <Field label="Teaching category" required>
+                <Select value={profile.teachingCategory} onChange={updateField('teachingCategory')}>
+                  {categories.map((category) => (
+                    <option key={category} value={category}>
+                      {category}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field label="Time zone">
+                  <Select value={profile.timezone} onChange={updateField('timezone')}>
+                    {TIMEZONES.map((zone) => (
+                      <option key={zone.value} value={zone.value}>
+                        {zone.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                <Field label="Locale">
+                  <Select value={profile.locale} onChange={updateField('locale')}>
+                    {LOCALES.map((locale) => (
+                      <option key={locale.value} value={locale.value}>
+                        {locale.label}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </div>
+
+              <Button type="submit" loading={profileSaving} className="w-full" size="md">
+                Save profile
+              </Button>
+
+              <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5">
+                <div>
+                  <p className="text-[11px] font-bold text-slate-700">
+                    {branches.length} {branches.length === 1 ? 'branch' : 'branches'} configured
+                  </p>
+                  <p className="text-[10px] text-slate-400">Active: {selectedBranch?.name || 'None'}</p>
+                </div>
+                <Link
+                  to="/branches"
+                  className="flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:underline"
+                >
+                  Manage <ChevronRight className="h-3 w-3" />
+                </Link>
+              </div>
+
+              {branches.length > 1 && (
+                <div className="space-y-1.5">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Switch active branch
+                  </span>
+                  {branches.map((branch) => (
+                    <button
+                      key={branch.id}
+                      type="button"
+                      onClick={() => changeBranch(branch)}
+                      className={cn(
+                        'flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition-all',
+                        selectedBranch?.id === branch.id
+                          ? 'border-indigo-200 bg-indigo-50/60'
+                          : 'border-slate-100 bg-white hover:bg-slate-50'
+                      )}
+                    >
+                      <span className="text-xs font-semibold text-slate-700">{branch.name}</span>
+                      {selectedBranch?.id === branch.id ? (
+                        <Badge tone="indigo">Active</Badge>
+                      ) : (
+                        <span className="text-[10px] font-bold text-slate-400">Switch</span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Card>
+        </div>
+      </form>
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card>
-          <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-            <div className="rounded-lg bg-indigo-50 p-1.5 text-indigo-600">
-              <User className="h-4 w-4" />
-            </div>
-            <h2 className="text-sm font-bold text-slate-900">Teacher profile</h2>
-          </div>
-
-          <div className="mt-4 space-y-3">
-            <Field label="Full name">
-              <Input value={user?.fullName || ''} disabled />
-            </Field>
-            <Field label="Email address">
-              <Input value={user?.email || ''} disabled />
-            </Field>
-            <div className="flex items-start gap-2 rounded-xl border border-indigo-100 bg-indigo-50/60 px-3 py-2.5 text-[11px] text-indigo-700">
-              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              <span>
-                Profile editing is not enabled in this MVP. Contact your administrator if your account
-                details need to change.
-              </span>
-            </div>
-          </div>
-        </Card>
-
-        <Card>
-          <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-            <div className="rounded-lg bg-purple-50 p-1.5 text-purple-600">
-              <Building2 className="h-4 w-4" />
-            </div>
-            <h2 className="text-sm font-bold text-slate-900">Business profile</h2>
-          </div>
-
-          <div className="mt-4 space-y-3">
-            <Field label="Business or academy name">
-              <Input value={user?.businessName || ''} disabled />
-            </Field>
-            <Field label="Teaching category">
-              <Input value={user?.teachingCategory || ''} disabled />
-            </Field>
-            <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5">
-              <div>
-                <p className="text-[11px] font-bold text-slate-700">
-                  {branches.length} {branches.length === 1 ? 'branch' : 'branches'} configured
-                </p>
-                <p className="text-[10px] text-slate-400">Active: {selectedBranch?.name || 'None'}</p>
-              </div>
-              <Link
-                to="/branches"
-                className="flex items-center gap-1 text-[11px] font-bold text-indigo-600 hover:underline"
-              >
-                Manage <ChevronRight className="h-3 w-3" />
-              </Link>
-            </div>
-
-            {branches.length > 1 && (
-              <div className="space-y-1.5">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  Switch active branch
-                </span>
-                {branches.map((branch) => (
-                  <button
-                    key={branch.id}
-                    type="button"
-                    onClick={() => changeBranch(branch)}
-                    className={cn(
-                      'flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition-all',
-                      selectedBranch?.id === branch.id
-                        ? 'border-indigo-200 bg-indigo-50/60'
-                        : 'border-slate-100 bg-white hover:bg-slate-50'
-                    )}
-                  >
-                    <span className="text-xs font-semibold text-slate-700">{branch.name}</span>
-                    {selectedBranch?.id === branch.id ? (
-                      <Badge tone="indigo">Active</Badge>
-                    ) : (
-                      <span className="text-[10px] font-bold text-slate-400">Switch</span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </Card>
-
         <Card>
           <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
             <div className="rounded-lg bg-emerald-50 p-1.5 text-emerald-600">
@@ -189,7 +294,7 @@ export default function Settings() {
 
             <p className="text-[10px] leading-relaxed text-slate-400">
               Voice input and playback use your browser's speech engine. Chrome or Edge on desktop gives
-              the most reliable results.
+              the most reliable results. Review each transcript before sending.
             </p>
           </div>
         </Card>
@@ -205,7 +310,7 @@ export default function Settings() {
           <div className="mt-4 space-y-3">
             <div className="flex items-center gap-2 rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-2.5 text-[11px] font-medium text-emerald-700">
               <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-              Signed in with a secure JWT session. Your branch data is isolated to this account.
+              Signed in with a secure JWT session. Your workspace data is isolated to this account.
             </div>
 
             <div className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5">
@@ -217,9 +322,10 @@ export default function Settings() {
             </div>
 
             <div className="rounded-xl border border-slate-100 px-3 py-2.5">
-              <p className="text-[11px] font-bold text-slate-700">MVP note</p>
+              <p className="text-[11px] font-bold text-slate-700">Session note</p>
               <p className="mt-0.5 text-[10px] leading-relaxed text-slate-400">
-                Password recovery, email verification and profile editing are planned for a later release.
+                Signing out revokes your current assistant session on the server. Password recovery and
+                email verification are planned for a later release.
               </p>
             </div>
 
@@ -231,7 +337,7 @@ export default function Settings() {
       </div>
 
       <p className="text-center text-[10px] text-slate-400">
-        TutorFlow AI MVP · Teacher dashboard + AI voice assistant
+        TutorFlow AI Phase 1 · Teacher dashboard + chat-first assistant
       </p>
     </div>
   );

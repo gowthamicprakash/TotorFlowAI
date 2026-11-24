@@ -36,7 +36,7 @@ export default function Register() {
     try {
       const res = await api.post('/auth/register', form);
       login(res.data);
-      navigate('/ai-assistant', { replace: true });
+      navigate('/onboarding', { replace: true });
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {

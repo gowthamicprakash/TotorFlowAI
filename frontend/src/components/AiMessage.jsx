@@ -35,6 +35,14 @@ const KIND_LABELS = {
   error: 'Action failed',
 };
 
+const OUTCOME_LABELS = {
+  CLARIFICATION: { label: 'Clarifying', className: 'bg-indigo-50 text-indigo-600' },
+  CONFIRMATION: { label: 'Confirmation needed', className: 'bg-amber-50 text-amber-700' },
+  COMPLETED: { label: 'Saved', className: 'bg-emerald-50 text-emerald-700' },
+  CANCELLED: { label: 'Cancelled', className: 'bg-slate-100 text-slate-600' },
+  FAILED: { label: 'Not completed', className: 'bg-rose-50 text-rose-700' },
+};
+
 function StudentCard({ data }) {
   return (
     <div className="mt-2.5 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3">
@@ -335,6 +343,16 @@ export default function AiMessage({ message, userName }) {
           {KIND_LABELS[message.kind] && (
             <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-500">
               {KIND_LABELS[message.kind]}
+            </span>
+          )}
+          {message.outcome && OUTCOME_LABELS[message.outcome] && (
+            <span
+              className={cn(
+                'rounded px-1.5 py-0.5 font-bold',
+                OUTCOME_LABELS[message.outcome].className
+              )}
+            >
+              {OUTCOME_LABELS[message.outcome].label}
             </span>
           )}
           <span>{message.time}</span>

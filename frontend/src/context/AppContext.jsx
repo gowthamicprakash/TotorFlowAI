@@ -53,14 +53,36 @@ export const AppProvider = ({ children }) => {
     }
   }, []);
 
+  const updateUser = useCallback((patch) => {
+    setUser((current) => {
+      const next = { ...(current || {}), ...patch };
+      localStorage.setItem('user', JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const refreshProfile = useCallback(async () => {
+    try {
+      const res = await api.get('/auth/me');
+      setUser(res.data);
+      localStorage.setItem('user', JSON.stringify(res.data));
+      return res.data;
+    } catch {
+      return null;
+    }
+  }, []);
+
   useEffect(() => {
-    if (user) {
-      loadBranches();
-    } else {
+    if (!user) {
       setBranches([]);
       setSelectedBranchState(null);
+      return;
     }
-  }, [user, loadBranches]);
+    loadBranches();
+    refreshProfile();
+    // Re-run only when the signed-in teacher changes; the profile object updates independently.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.teacherId, loadBranches, refreshProfile]);
 
   const changeBranch = selectBranch;
 
@@ -71,7 +93,12 @@ export const AppProvider = ({ children }) => {
     setUser(profile);
   }, []);
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    try {
+      await api.post('/auth/logout');
+    } catch {
+      // The token may already be expired; local cleanup still applies.
+    }
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     localStorage.removeItem('selectedBranchId');
@@ -90,6 +117,8 @@ export const AppProvider = ({ children }) => {
         changeBranch,
         loadBranches,
         refreshBranches: loadBranches,
+        refreshProfile,
+        updateUser,
         login,
         logout,
       }}
