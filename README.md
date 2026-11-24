@@ -102,17 +102,17 @@ The architecture will be designed with scalability, maintainability, security, a
 
 ### Phase 1 – MVP
 
-- [ ] Project initialization and application setup
-- [ ] User registration and authentication
-- [ ] Business / Academy registration
-- [ ] Teaching category selection
-- [ ] AI voice assistant integration
-- [ ] Conversational interaction
-- [ ] Teacher dashboard
-- [ ] Dashboard and assistant navigation
-- [ ] Business information management
-- [ ] English-language support
-- [ ] Testing and MVP deployment
+- [x] Project initialization and application setup
+- [x] User registration and authentication
+- [x] Business / Academy registration
+- [x] Teaching category selection
+- [ ] AI voice assistant integration (text chat is implemented; voice input pending)
+- [x] Conversational interaction
+- [x] Teacher dashboard
+- [x] Dashboard and assistant navigation
+- [x] Business information management
+- [x] English-language support
+- [ ] Testing and MVP deployment (automated backend tests are in place; deployment pending)
 
 ### Phase 2 – Enhancements
 
@@ -153,13 +153,103 @@ To empower teachers and academy owners with an intelligent AI companion that mak
 
 ## 📌 Project Status
 
-**Status:** MVP – Initial Development
+**Status:** Phase 1 complete — backend and frontend.
 
-TutorFlow AI is currently in its initial development stage. Features and architecture will evolve incrementally based on MVP requirements and testing.
+The Spring Boot backend implements the Phase 1 product requirements: JWT authentication with real logout, onboarding, tenant isolation, a persisted chat-first API, server-side AI orchestration with clarification and explicit confirmation before writes, Flyway migrations, and an automated integration test suite.
+
+The React frontend is wired to the Phase 1 API while keeping the MVP design: onboarding, logout that revokes the session, persisted conversations restored across navigation and refresh, clarification and confirmation prompts, student list/find/count cards, dashboard statistics refreshed from the backend, voice input that fills an editable transcript before sending, and an error/retry state that never claims an unsaved write succeeded. The legacy client-side parser (`src/utils/ai.js`) is no longer used by the assistant.
 
 ---
 
 ## 🛠 Project Structure
-- `backend/`: Spring Boot (Java 21, Spring Data JPA, Spring Security, PostgreSQL)
+
+- `backend/`: Spring Boot (Java 21, Spring Data JPA, Spring Security, PostgreSQL, Flyway)
 - `frontend/`: React + Vite + Tailwind frontend (dashboard and AI assistant)
+- `prd1.md`: Phase 1 product requirements
+
+---
+
+## ⚙️ Backend Setup
+
+**Requirements:** JDK 21+, PostgreSQL 14+, Maven wrapper (bundled).
+
+```bash
+cd backend
+./mvnw spring-boot:run
+```
+
+The API starts on `http://localhost:8080`. The default database is `jdbc:postgresql://localhost:5432/tutorflow_db`. Create it with:
+
+```sql
+CREATE DATABASE tutorflow_db;
+```
+
+Flyway applies `V1__baseline_mvp_schema.sql` (idempotent, adopts databases that were previously created by Hibernate) and `V2__phase1_profile_conversations.sql` on startup. Hibernate runs in `validate` mode; schema changes belong in new migration files under `backend/src/main/resources/db/migration`.
+
+### Configuration
+
+All settings have local defaults and can be overridden with environment variables:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SERVER_PORT` | `8080` | HTTP port |
+| `DB_URL` | `jdbc:postgresql://localhost:5432/tutorflow_db` | JDBC URL |
+| `DB_USERNAME` / `DB_PASSWORD` | `postgres` / empty | Database credentials (set `DB_PASSWORD` for your local account) |
+| `JWT_SECRET` | local-only placeholder | Signing key for JWT access tokens — set a strong random value anywhere beyond local dev |
+| `JWT_EXPIRATION` | `86400000` | Token lifetime in milliseconds |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:3000` | Comma-separated frontend origins |
+| `RATE_LIMIT_ENABLED` | `true` | Per-IP limiter for auth and chat routes |
+| `RATE_LIMIT_AUTH_PER_MINUTE` | `20` | Auth requests per IP per minute |
+| `RATE_LIMIT_CHAT_PER_MINUTE` | `60` | Chat requests per IP per minute |
+| `AI_PROVIDER` | `rules` | `rules` (deterministic, no external calls) or `openai` |
+| `AI_PROVIDER_BASE_URL` | `https://api.openai.com/v1` | OpenAI-compatible base URL |
+| `AI_PROVIDER_API_KEY` | empty | Required when `AI_PROVIDER=openai` |
+| `AI_MODEL` | `gpt-4o-mini` | Model used for intent classification |
+| `AI_TIMEOUT_SECONDS` | `20` | Provider request timeout |
+| `PENDING_ACTION_TTL_MINUTES` | `15` | How long a pending write can be confirmed |
+| `DDL_AUTO` | `validate` | Local escape hatch (`update`) — Flyway owns the schema |
+
+With `AI_PROVIDER=rules` the assistant works offline using the built-in parser. With `AI_PROVIDER=openai` only intent classification is delegated to the model; the model never touches the database and every write still runs through allowlisted server tools after an explicit confirmation. `GET /api/v1/chat/status` reports the active provider and whether it is available.
+
+### API Overview
+
+All routes are under `/api/v1` and require `Authorization: Bearer <token>` except register/login.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/auth/register` | Register a teacher (also creates a "Main Branch") |
+| `POST` | `/auth/login` | Obtain an access token |
+| `GET` | `/auth/me` | Current teacher profile |
+| `POST` | `/auth/logout` | Invalidate all issued tokens for the teacher |
+| `GET` | `/onboarding/status` | Onboarding completeness and missing fields |
+| `POST` / `PUT` | `/onboarding` | Update profile, business, timezone, and locale |
+| `GET` | `/students` | List workspace students (`branchId`, `batchId`, `search` optional) |
+| `GET` / `PUT` | `/students/{id}` | Read or update one student |
+| `POST` | `/students` | Create a student |
+| `GET` / `POST` | `/branches` | List or create branches |
+| `GET` | `/chat/status` | Active AI provider and availability |
+| `POST` / `GET` | `/chat/conversations` | Create or list conversations |
+| `GET` / `POST` | `/chat/conversations/{id}/messages` | Read history or send a message |
+| `POST` | `/ai/execute` | Legacy MVP command endpoint (still supported) |
+
+Chat notes:
+
+- `POST /chat/conversations/{id}/messages` accepts `{ "content": "...", "clientMessageId": "..." }`; resending the same `clientMessageId` returns the original assistant reply instead of duplicating it.
+- Responses include `outcome` (`INFO`, `CLARIFICATION`, `CONFIRMATION`, `COMPLETED`, `CANCELLED`, `FAILED`) so the UI can render pending confirmations.
+- Add-student requests collect missing fields, summarize the draft, and wait for an explicit yes/no before writing. Pending actions are bound to the conversation and teacher and expire automatically.
+- Dashboard endpoints and chat read the same workspace data; a confirmed chat write is visible through `GET /students` immediately.
+
+#### Errors and observability
+
+Errors return JSON with `timestamp`, `status`, `error`, `message`, and `requestId`. Every response also carries an `X-Request-ID` header (the incoming value is reused when present), and logs include the same request ID. Rate-limited calls return `429` with `Retry-After`.
+
+### Tests
+
+```bash
+cd backend
+./mvnw test
+```
+
+The suite runs against in-memory H2 with the `test` profile (`backend/src/test/resources/application-test.properties`) and covers authentication (register, login, logout invalidation, validation, safe 401s), tenant isolation for students, branches, and conversations, and the core chat flow (clarification, confirmation, cancellation, dashboard consistency, idempotent replay, provider status).
+
 
