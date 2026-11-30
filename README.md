@@ -116,9 +116,9 @@ The architecture will be designed with scalability, maintainability, security, a
 
 ### Phase 2 – Enhancements
 
-- [ ] Additional business management capabilities
-- [ ] Branch management enhancements
-- [ ] Improved AI capabilities
+- [x] Additional business management capabilities (student lifecycle and transfers — backend)
+- [x] Branch management enhancements (backend)
+- [x] Improved AI capabilities (backend)
 - [ ] Multilingual support
 - [ ] Improved voice interaction experience
 
@@ -153,9 +153,11 @@ To empower teachers and academy owners with an intelligent AI companion that mak
 
 ## 📌 Project Status
 
-**Status:** Phase 1 complete — backend and frontend.
+**Status:** Phase 1 backend and frontend complete; Phase 2 backend complete.
 
 The Spring Boot backend implements the Phase 1 product requirements: JWT authentication with real logout, onboarding, tenant isolation, a persisted chat-first API, server-side AI orchestration with clarification and explicit confirmation before writes, Flyway migrations, and an automated integration test suite.
+
+Phase 2 extends the same backend without breaking Phase 1: students now have a lifecycle (`ACTIVE` / `WITHDRAWN`) with soft delete, restoration, single and bulk transfers with an audit history, and status-aware searches and counts. Branches gain unique codes, full address fields, archive/restore, active-student counts, and guards that preserve at least one active branch and block archiving branches that still have active students. The assistant understands the new operations and only writes after an explicit confirmation. Every query and tool is scoped to the authenticated teacher.
 
 The React frontend is wired to the Phase 1 API while keeping the MVP design: onboarding, logout that revokes the session, persisted conversations restored across navigation and refresh, clarification and confirmation prompts, student list/find/count cards, dashboard statistics refreshed from the backend, voice input that fills an editable transcript before sending, and an error/retry state that never claims an unsaved write succeeded. The legacy client-side parser (`src/utils/ai.js`) is no longer used by the assistant.
 
@@ -166,6 +168,7 @@ The React frontend is wired to the Phase 1 API while keeping the MVP design: onb
 - `backend/`: Spring Boot (Java 21, Spring Data JPA, Spring Security, PostgreSQL, Flyway)
 - `frontend/`: React + Vite + Tailwind frontend (dashboard and AI assistant)
 - `prd1.md`: Phase 1 product requirements
+- `prd2.md`: Phase 2 product requirements
 
 ---
 
@@ -184,7 +187,7 @@ The API starts on `http://localhost:8080`. The default database is `jdbc:postgre
 CREATE DATABASE tutorflow_db;
 ```
 
-Flyway applies `V1__baseline_mvp_schema.sql` (idempotent, adopts databases that were previously created by Hibernate) and `V2__phase1_profile_conversations.sql` on startup. Hibernate runs in `validate` mode; schema changes belong in new migration files under `backend/src/main/resources/db/migration`.
+Flyway applies `V1__baseline_mvp_schema.sql` (idempotent, adopts databases that were previously created by Hibernate), `V2__phase1_profile_conversations.sql`, and `V3__phase2_student_lifecycle_branches.sql` on startup. V3 adds branch codes and statuses, student lifecycle columns, the `student_branch_history` audit table, and supporting indexes. Hibernate runs in `validate` mode; schema changes belong in new migration files under `backend/src/main/resources/db/migration`.
 
 ### Configuration
 
@@ -223,10 +226,21 @@ All routes are under `/api/v1` and require `Authorization: Bearer <token>` excep
 | `POST` | `/auth/logout` | Invalidate all issued tokens for the teacher |
 | `GET` | `/onboarding/status` | Onboarding completeness and missing fields |
 | `POST` / `PUT` | `/onboarding` | Update profile, business, timezone, and locale |
-| `GET` | `/students` | List workspace students (`branchId`, `batchId`, `search` optional) |
-| `GET` / `PUT` | `/students/{id}` | Read or update one student |
-| `POST` | `/students` | Create a student |
-| `GET` / `POST` | `/branches` | List or create branches |
+| `GET` | `/students` | List students (`branchId`, `batchId`, `search`, `status=ACTIVE\|WITHDRAWN\|ALL`; defaults to active only) |
+| `GET` | `/students/page` | Paged search (`page`, `size`, `search`, `branchId`, `status`) |
+| `GET` | `/students/withdrawn` | List withdrawn students for reporting |
+| `GET` / `PUT` | `/students/{id}` | Read or update one student (profile fields and status) |
+| `GET` | `/students/{id}/transfers` | Branch transfer history for a student |
+| `POST` | `/students` | Create a student in an active branch |
+| `POST` | `/students/transfer-bulk` | Move all active students between branches |
+| `PATCH` | `/students/{id}/withdraw` | Withdraw a student (optional date and reason) |
+| `PATCH` | `/students/{id}/restore` | Restore a withdrawn student (optionally into another branch) |
+| `PATCH` | `/students/{id}/transfer` | Transfer an active student to another active branch |
+| `GET` / `POST` | `/branches` | List (`status`, `search`) or create branches |
+| `GET` / `PUT` | `/branches/{id}` | Read or update a branch (code, name, address fields) |
+| `GET` | `/branches/{id}/students` | Students in a branch (`status`, defaults to active) |
+| `PATCH` | `/branches/{id}/archive` | Archive a branch (no active students, at least one active branch must remain) |
+| `PATCH` | `/branches/{id}/restore` | Reactivate an archived branch |
 | `GET` | `/chat/status` | Active AI provider and availability |
 | `POST` / `GET` | `/chat/conversations` | Create or list conversations |
 | `GET` / `POST` | `/chat/conversations/{id}/messages` | Read history or send a message |
@@ -236,8 +250,9 @@ Chat notes:
 
 - `POST /chat/conversations/{id}/messages` accepts `{ "content": "...", "clientMessageId": "..." }`; resending the same `clientMessageId` returns the original assistant reply instead of duplicating it.
 - Responses include `outcome` (`INFO`, `CLARIFICATION`, `CONFIRMATION`, `COMPLETED`, `CANCELLED`, `FAILED`) so the UI can render pending confirmations.
-- Add-student requests collect missing fields, summarize the draft, and wait for an explicit yes/no before writing. Pending actions are bound to the conversation and teacher and expire automatically.
-- Dashboard endpoints and chat read the same workspace data; a confirmed chat write is visible through `GET /students` immediately.
+- Add-student requests collect missing fields, summarize the draft, and wait for an explicit yes/no before writing. The same confirmation pattern applies to withdrawals, restores, transfers, bulk transfers, branch creation, branch archiving/restoration, and phone or address updates. Pending actions are bound to the conversation and teacher, serialize their payload, and expire automatically.
+- The assistant supports add/find/list/count, withdraw, restore, single and bulk transfer, phone updates, branch listing, branch creation, branch address updates, and branch archive/restore. Ambiguous student names produce a clarification instead of an arbitrary write.
+- Dashboard endpoints and chat read the same workspace data; a confirmed chat write is visible through `GET /students` immediately. Default student and branch lists only include active records; use `status=ALL` to include withdrawn students and archived branches.
 
 #### Errors and observability
 
@@ -250,6 +265,6 @@ cd backend
 ./mvnw test
 ```
 
-The suite runs against in-memory H2 with the `test` profile (`backend/src/test/resources/application-test.properties`) and covers authentication (register, login, logout invalidation, validation, safe 401s), tenant isolation for students, branches, and conversations, and the core chat flow (clarification, confirmation, cancellation, dashboard consistency, idempotent replay, provider status).
+The suite runs against in-memory H2 with the `test` profile (`backend/src/test/resources/application-test.properties`) and covers authentication (register, login, logout invalidation, validation, safe 401s), tenant isolation for students, branches, and conversations, the core chat flow (clarification, confirmation, cancellation, dashboard consistency, idempotent replay, provider status), and the Phase 2 behavior: withdrawal/restoration, duplicate and contact validation, transfer history, bulk transfer skip counts, status filtering and pagination, branch code generation and uniqueness, archive guards, active-student counts, tenant isolation for branch students, and assistant-driven withdraw/restore/transfer/archive flows including confirmations and ambiguity handling.
 
 

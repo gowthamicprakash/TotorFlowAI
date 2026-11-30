@@ -13,6 +13,12 @@ import {
   CreditCard,
   MapPin,
   Wrench,
+  Building2,
+  ArrowRightLeft,
+  RotateCcw,
+  UserMinus,
+  Pencil,
+  Hash,
 } from 'lucide-react';
 import { Avatar, Badge } from './ui';
 import {
@@ -32,10 +38,14 @@ const KIND_LABELS = {
   batches: 'Batch engine',
   attendance: 'Attendance ledger',
   payment: 'Payment recorded',
+  branch: 'Branch workspace',
+  branches: 'Branch registry',
+  transferBulk: 'Bulk transfer',
   error: 'Action failed',
 };
 
 const OUTCOME_LABELS = {
+  INFO: { label: 'Info', className: 'bg-slate-100 text-slate-600' },
   CLARIFICATION: { label: 'Clarifying', className: 'bg-indigo-50 text-indigo-600' },
   CONFIRMATION: { label: 'Confirmation needed', className: 'bg-amber-50 text-amber-700' },
   COMPLETED: { label: 'Saved', className: 'bg-emerald-50 text-emerald-700' },
@@ -43,15 +53,116 @@ const OUTCOME_LABELS = {
   FAILED: { label: 'Not completed', className: 'bg-rose-50 text-rose-700' },
 };
 
-function StudentCard({ data }) {
+const formatDateTime = (value) => {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+};
+
+const STUDENT_CARDS = {
+  ADD_STUDENT: {
+    label: 'Student created & enrolled',
+    badge: 'Verified',
+    badgeTone: 'emerald',
+    icon: CheckCircle2,
+    tone: 'border-emerald-200 bg-emerald-50/40 text-emerald-700',
+    footer: 'Database synced',
+    link: '/students',
+    linkLabel: 'View in Students',
+  },
+  WITHDRAW_STUDENT: {
+    label: 'Student withdrawn',
+    badge: 'Record kept',
+    badgeTone: 'amber',
+    icon: UserMinus,
+    tone: 'border-amber-200 bg-amber-50/50 text-amber-700',
+    footer: 'Available in withdrawn students',
+    link: '/students?status=withdrawn',
+    linkLabel: 'View withdrawn',
+  },
+  RESTORE_STUDENT: {
+    label: 'Student restored',
+    badge: 'Active again',
+    badgeTone: 'emerald',
+    icon: RotateCcw,
+    tone: 'border-emerald-200 bg-emerald-50/40 text-emerald-700',
+    footer: 'Active operations synced',
+    link: '/students',
+    linkLabel: 'View in Students',
+  },
+  TRANSFER_STUDENT: {
+    label: 'Student transferred',
+    badge: 'History recorded',
+    badgeTone: 'indigo',
+    icon: ArrowRightLeft,
+    tone: 'border-indigo-200 bg-indigo-50/50 text-indigo-700',
+    footer: 'Transfer history updated',
+    link: '/students',
+    linkLabel: 'View in Students',
+  },
+  UPDATE_STUDENT: {
+    label: 'Student updated',
+    badge: 'Saved',
+    badgeTone: 'indigo',
+    icon: Pencil,
+    tone: 'border-indigo-200 bg-indigo-50/50 text-indigo-700',
+    footer: 'Profile synced',
+    link: '/students',
+    linkLabel: 'View in Students',
+  },
+};
+
+const BRANCH_CARDS = {
+  CREATE_BRANCH: {
+    label: 'Branch created',
+    badge: 'Code assigned',
+    badgeTone: 'emerald',
+    icon: CheckCircle2,
+    tone: 'border-emerald-200 bg-emerald-50/40 text-emerald-700',
+  },
+  UPDATE_BRANCH_ADDRESS: {
+    label: 'Branch updated',
+    badge: 'Saved',
+    badgeTone: 'indigo',
+    icon: Pencil,
+    tone: 'border-indigo-200 bg-indigo-50/50 text-indigo-700',
+  },
+  ARCHIVE_BRANCH: {
+    label: 'Branch archived',
+    badge: 'History preserved',
+    badgeTone: 'amber',
+    icon: Building2,
+    tone: 'border-amber-200 bg-amber-50/50 text-amber-700',
+  },
+  RESTORE_BRANCH: {
+    label: 'Branch restored',
+    badge: 'Active again',
+    badgeTone: 'emerald',
+    icon: RotateCcw,
+    tone: 'border-emerald-200 bg-emerald-50/40 text-emerald-700',
+  },
+};
+
+function StudentCard({ data, action }) {
+  const config = STUDENT_CARDS[action] || STUDENT_CARDS.ADD_STUDENT;
+  const Icon = config.icon;
+  const withdrawn = data.status === 'WITHDRAWN' || data.active === false;
+
   return (
-    <div className="mt-2.5 rounded-xl border border-emerald-200 bg-emerald-50/40 p-3">
-      <div className="flex items-center justify-between">
-        <span className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700">
-          <CheckCircle2 className="h-3.5 w-3.5" />
-          Student created & enrolled
+    <div className={cn('mt-2.5 rounded-xl border p-3', config.tone)}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-[11px] font-bold">
+          <Icon className="h-3.5 w-3.5" />
+          {config.label}
         </span>
-        <Badge tone="emerald">Verified</Badge>
+        <Badge tone={config.badgeTone}>{config.badge}</Badge>
       </div>
       <div className="mt-2.5 flex items-center gap-3">
         <Avatar name={data.fullName} className="h-10 w-10 text-xs" />
@@ -59,8 +170,9 @@ function StudentCard({ data }) {
           <p className="truncate text-sm font-bold text-slate-900">{data.fullName}</p>
           <p className="text-[11px] text-slate-500">{data.contactNumber}</p>
         </div>
+        <Badge tone={withdrawn ? 'rose' : 'emerald'}>{withdrawn ? 'Withdrawn' : 'Active'}</Badge>
       </div>
-      <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-emerald-200/60 pt-2 text-[10px]">
+      <div className="mt-2.5 grid grid-cols-2 gap-2 border-t border-slate-200/60 pt-2 text-[10px]">
         <div>
           <span className="block font-bold uppercase tracking-wider text-slate-400">Branch</span>
           <span className="font-semibold text-slate-700">{data.branchName || '—'}</span>
@@ -70,12 +182,124 @@ function StudentCard({ data }) {
           <span className="font-semibold text-slate-700">{data.batchName || 'Not assigned'}</span>
         </div>
       </div>
-      <div className="mt-2.5 flex items-center justify-between border-t border-emerald-200/60 pt-2">
-        <span className="text-[10px] font-semibold text-emerald-700">Database synced</span>
-        <Link to="/students" className="flex items-center gap-1 text-[10px] font-bold text-indigo-600 hover:underline">
-          View in Students <ArrowRight className="h-3 w-3" />
+      {withdrawn && (data.withdrawnAt || data.withdrawalReason) && (
+        <div className="mt-2 rounded-lg bg-white/70 px-2 py-1.5 text-[10px] font-medium text-slate-600">
+          {data.withdrawnAt ? `Withdrawn ${formatDateTime(data.withdrawnAt)}` : 'Withdrawn'}
+          {data.withdrawalReason ? ` · ${data.withdrawalReason}` : ''}
+        </div>
+      )}
+      <div className="mt-2.5 flex items-center justify-between border-t border-slate-200/60 pt-2">
+        <span className="text-[10px] font-semibold">{config.footer}</span>
+        <Link to={config.link} className="flex items-center gap-1 text-[10px] font-bold text-indigo-600 hover:underline">
+          {config.linkLabel} <ArrowRight className="h-3 w-3" />
         </Link>
       </div>
+    </div>
+  );
+}
+
+function BranchCard({ data, action }) {
+  const config = BRANCH_CARDS[action] || BRANCH_CARDS.CREATE_BRANCH;
+  const Icon = config.icon;
+  const archived = data.status === 'ARCHIVED';
+
+  return (
+    <div className={cn('mt-2.5 rounded-xl border p-3', config.tone)}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex items-center gap-1.5 text-[11px] font-bold">
+          <Icon className="h-3.5 w-3.5" />
+          {config.label}
+        </span>
+        <Badge tone={config.badgeTone}>{config.badge}</Badge>
+      </div>
+      <div className="mt-2.5 flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-bold text-slate-900">{data.name}</p>
+          <p className="mt-0.5 flex items-center gap-1 text-[10px] font-semibold text-slate-500">
+            <Hash className="h-2.5 w-2.5" />
+            {data.branchCode || 'No code'}
+            {data.city ? ` · ${data.city}` : ''}
+            {data.state ? `, ${data.state}` : ''}
+          </p>
+        </div>
+        <Badge tone={archived ? 'slate' : 'emerald'}>{archived ? 'Archived' : 'Active'}</Badge>
+      </div>
+      <div className="mt-2.5 space-y-1 border-t border-slate-200/60 pt-2 text-[10px]">
+        <p className="flex items-start gap-1.5 font-medium text-slate-600">
+          <MapPin className="mt-0.5 h-3 w-3 shrink-0 text-slate-400" />
+          {data.address || 'Address not set'}
+          {data.postalCode ? ` · ${data.postalCode}` : ''}
+        </p>
+        <div className="flex items-center justify-between">
+          <span className="flex items-center gap-1 font-semibold text-slate-600">
+            <Users className="h-3 w-3 text-slate-400" />
+            {data.activeStudentCount ?? 0} active {Number(data.activeStudentCount) === 1 ? 'student' : 'students'}
+          </span>
+          <Link to="/branches" className="flex items-center gap-1 font-bold text-indigo-600 hover:underline">
+            Open branches <ArrowRight className="h-3 w-3" />
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function BranchList({ data }) {
+  return (
+    <div className="mt-2.5 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
+      {data.map((branch) => {
+        const archived = branch.status === 'ARCHIVED';
+        return (
+          <div key={branch.id} className="flex items-center justify-between gap-2 px-3 py-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="rounded-md bg-indigo-50 p-1 text-indigo-600">
+                <Building2 className="h-3 w-3" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-[11px] font-bold text-slate-800">{branch.name}</p>
+                <p className="truncate text-[10px] text-slate-400">
+                  {branch.branchCode || 'No code'}
+                  {branch.city ? ` · ${branch.city}` : ''}
+                  {` · ${branch.activeStudentCount ?? 0} active`}
+                </p>
+              </div>
+            </div>
+            <Badge tone={archived ? 'slate' : 'emerald'}>{archived ? 'Archived' : 'Active'}</Badge>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function BulkTransferCard({ data }) {
+  return (
+    <div className="mt-2.5 rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 text-indigo-700">
+      <div className="flex items-center justify-between">
+        <span className="flex items-center gap-1.5 text-[11px] font-bold">
+          <ArrowRightLeft className="h-3.5 w-3.5" />
+          Bulk transfer completed
+        </span>
+        <Badge tone="indigo">Confirmed</Badge>
+      </div>
+      <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-white/70 px-2.5 py-2">
+        <div className="min-w-0">
+          <p className="truncate text-[11px] font-bold text-slate-800">{data.fromBranch || 'Source branch'}</p>
+          <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">From</p>
+        </div>
+        <ArrowRightLeft className="h-4 w-4 shrink-0 text-indigo-500" />
+        <div className="min-w-0 text-right">
+          <p className="truncate text-[11px] font-bold text-slate-800">{data.toBranch || 'Destination branch'}</p>
+          <p className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">To</p>
+        </div>
+      </div>
+      <p className="mt-2 text-[10px] font-semibold">
+        {data.transferredCount} {Number(data.transferredCount) === 1 ? 'student' : 'students'} moved · each
+        transfer is recorded in the student&apos;s history.
+      </p>
+      <Link to="/students" className="mt-2 flex items-center gap-1 text-[10px] font-bold text-indigo-600 hover:underline">
+        Open student registry <ArrowRight className="h-3 w-3" />
+      </Link>
     </div>
   );
 }
@@ -194,20 +418,24 @@ function ScheduleCard({ data }) {
 function StudentList({ data }) {
   return (
     <div className="mt-2.5 divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
-      {data.map((student) => (
-        <div key={student.id} className="flex items-center justify-between gap-2 px-3 py-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <Avatar name={student.fullName} className="h-7 w-7 text-[9px]" />
-            <div className="min-w-0">
-              <p className="truncate text-[11px] font-bold text-slate-800">{student.fullName}</p>
-              <p className="truncate text-[10px] text-slate-400">
-                {student.contactNumber} · {student.batchName || 'No batch'}
-              </p>
+      {data.map((student) => {
+        const withdrawn = student.status === 'WITHDRAWN' || student.active === false;
+        return (
+          <div key={student.id} className="flex items-center justify-between gap-2 px-3 py-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <Avatar name={student.fullName} className="h-7 w-7 text-[9px]" />
+              <div className="min-w-0">
+                <p className="truncate text-[11px] font-bold text-slate-800">{student.fullName}</p>
+                <p className="truncate text-[10px] text-slate-400">
+                  {student.contactNumber} · {student.branchName || 'No branch'}
+                  {student.batchName ? ` · ${student.batchName}` : ''}
+                </p>
+              </div>
             </div>
+            <Badge tone={withdrawn ? 'rose' : 'emerald'}>{withdrawn ? 'Withdrawn' : 'Active'}</Badge>
           </div>
-          <Badge tone={student.active ? 'emerald' : 'slate'}>{student.active ? 'Active' : 'Inactive'}</Badge>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -282,7 +510,7 @@ function PaymentCard({ data }) {
 }
 
 function Body({ message }) {
-  const { kind, data, text } = message;
+  const { kind, data, text, action } = message;
 
   if (kind === 'error') {
     return (
@@ -296,7 +524,10 @@ function Body({ message }) {
   return (
     <>
       {text && <p className="text-[11.5px] leading-relaxed text-slate-700">{text}</p>}
-      {kind === 'student' && data && <StudentCard data={data} />}
+      {kind === 'student' && data && <StudentCard data={data} action={action} />}
+      {kind === 'branch' && data && <BranchCard data={data} action={action} />}
+      {kind === 'branches' && data && <BranchList data={data} />}
+      {kind === 'transferBulk' && data && <BulkTransferCard data={data} />}
       {kind === 'overview' && data && <OverviewCard data={data} />}
       {kind === 'fees' && data && <FeesCard data={data} />}
       {kind === 'schedule' && data && <ScheduleCard data={data} />}

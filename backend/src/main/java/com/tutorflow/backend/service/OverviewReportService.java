@@ -5,6 +5,7 @@ import com.tutorflow.backend.dto.OverviewDTO;
 import com.tutorflow.backend.dto.ReportSummaryDTO;
 import com.tutorflow.backend.entity.AttendanceStatus;
 import com.tutorflow.backend.entity.Branch;
+import com.tutorflow.backend.entity.StudentStatus;
 import com.tutorflow.backend.entity.Teacher;
 import com.tutorflow.backend.repository.*;
 import lombok.RequiredArgsConstructor;
@@ -30,7 +31,8 @@ public class OverviewReportService {
         Branch branch = branchService.getBranchEntity(branchId, teacher);
         LocalDate today = LocalDate.now();
 
-        long totalStudents = studentRepository.countByBranchIdAndTeacherId(branchId, teacher.getId());
+        long totalStudents = studentRepository.countByBranchIdAndTeacherIdAndStatus(
+                branchId, teacher.getId(), StudentStatus.ACTIVE);
         long activeBatches = batchRepository.countByBranchIdAndTeacherId(branchId, teacher.getId());
 
         List<ClassScheduleDTO> todaySchedules = scheduleService.getTodaySchedulesByBranch(branchId, teacher);
@@ -64,7 +66,8 @@ public class OverviewReportService {
     public ReportSummaryDTO getBranchReport(Long branchId, Teacher teacher) {
         Branch branch = branchService.getBranchEntity(branchId, teacher);
 
-        long totalStudents = studentRepository.countByBranchIdAndTeacherId(branchId, teacher.getId());
+        long totalStudents = studentRepository.countByBranchIdAndTeacherIdAndStatus(
+                branchId, teacher.getId(), StudentStatus.ACTIVE);
         long totalBatches = batchRepository.countByBranchIdAndTeacherId(branchId, teacher.getId());
 
         BigDecimal pendingFees = feeRecordRepository.getTotalPendingFeesByBranch(branchId, teacher.getId());

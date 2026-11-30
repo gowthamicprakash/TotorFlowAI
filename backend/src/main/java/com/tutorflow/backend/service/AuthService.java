@@ -5,6 +5,7 @@ import com.tutorflow.backend.dto.LoginRequest;
 import com.tutorflow.backend.dto.RegisterRequest;
 import com.tutorflow.backend.dto.TeacherProfileDTO;
 import com.tutorflow.backend.entity.Branch;
+import com.tutorflow.backend.entity.BranchStatus;
 import com.tutorflow.backend.entity.Teacher;
 import com.tutorflow.backend.exception.BusinessRuleException;
 import com.tutorflow.backend.exception.ResourceNotFoundException;
@@ -54,7 +55,9 @@ public class AuthService {
         Branch defaultBranch = Branch.builder()
                 .teacher(savedTeacher)
                 .name("Main Branch")
+                .branchCode("MAIN")
                 .address("Headquarters")
+                .status(BranchStatus.ACTIVE)
                 .build();
         branchRepository.save(defaultBranch);
 

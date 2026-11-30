@@ -47,6 +47,25 @@ public class StudentCommandParser {
     private static final Pattern NAME_NOISE = Pattern.compile(
             "(?i)\\b(?:named|called|name|is|the|a|an|new|please|with|whose|to|in|into|for|batch|class|group|contact|phone|mobile|number|parent|guardian|age|aged|years?|yrs?|old|at|of)\\b");
 
+    private static final Pattern LEAVING_WORD = Pattern.compile(
+            "^(.+?)\\s+(?:is\\s+|has\\s+|was\\s+)?(?:leaving|left|quitting|quit|withdrawing)\\b",
+            Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern LEADING_OPERATION = Pattern.compile(
+            "(?i)^(?:please\\s+)?(?:withdraw|remove|restore|reactivate|re-?enroll|move|transfer|shift|update|change|find|search(?:\\s+for)?|look\\s*up|show|get|view|display)\\b");
+
+    private static final Pattern TRANSFER_PAIR = Pattern.compile(
+            "(?i)\\b(?:move|transfer|shift)\\s+(?:the\\s+|student\\s+)?(.+?)\\s+from\\s+(?:the\\s+|my\\s+|our\\s+)?(.+?)\\s+to\\s+(?:the\\s+|my\\s+|our\\s+)?(.+)$");
+
+    private static final Pattern TRANSFER_TO = Pattern.compile(
+            "(?i)\\b(?:move|transfer|shift)\\s+(?:the\\s+|student\\s+)?(.+?)\\s+to\\s+(?:the\\s+|my\\s+|our\\s+)?(.+)$");
+
+    private static final Pattern BULK_TRANSFER_PAIR = Pattern.compile(
+            "(?i)\\bfrom\\s+(?:the\\s+|my\\s+|our\\s+)?(.+?)\\s+to\\s+(?:the\\s+|my\\s+|our\\s+)?(.+)$");
+
+    private static final Pattern ADDRESS_TO = Pattern.compile(
+            "(?i)\\b(?:address|location)\\b.*?\\bto\\s+(.+)$");
+
     public String normalize(String value) {
         if (value == null) {
             return "";
@@ -180,5 +199,220 @@ public class StudentCommandParser {
             return Integer.valueOf(labelled.group(1));
         }
         return null;
+    }
+
+    public Map<String, Object> extractWithdrawFields(String text) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        String name = extractStudentName(text);
+        if (name != null) {
+            fields.put("studentName", name);
+        }
+        return fields;
+    }
+
+    public Map<String, Object> extractRestoreFields(String text) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        String name = extractStudentName(text);
+        if (name != null) {
+            fields.put("studentName", name);
+        }
+        String branch = extractBranchMention(text);
+        if (branch != null) {
+            fields.put("branchName", branch);
+        }
+        return fields;
+    }
+
+    public String extractStudentName(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        String value = normalize(text);
+        Matcher leaving = LEAVING_WORD.matcher(value);
+        if (leaving.find()) {
+            value = leaving.group(1);
+        }
+        value = LEADING_OPERATION.matcher(value).replaceFirst(" ");
+        value = value.replaceAll("(?i)['\u2019]s\\b", " ");
+        value = BARE_CONTACT.matcher(value).replaceAll(" ");
+        value = value.replaceAll("(?i)\\b(?:to|phone|contact|mobile|number|student|students|academy|"
+                + "enrollment|enrolment|record|profile|details|the|my|our|his|her|their|as|an|active)\\b", " ");
+        String cleaned = cleanName(value);
+        return cleaned.isBlank() ? null : cleaned;
+    }
+
+    public Map<String, Object> extractTransferFields(String text) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        if (text == null || text.isBlank()) {
+            return fields;
+        }
+        String value = normalize(text);
+        Matcher pair = TRANSFER_PAIR.matcher(value);
+        if (pair.find()) {
+            putIfPresent(fields, "studentName", cleanStudentName(pair.group(1)));
+            putIfPresent(fields, "fromBranchName", cleanBranchName(pair.group(2)));
+            putIfPresent(fields, "toBranchName", cleanBranchName(pair.group(3)));
+            return fields;
+        }
+        Matcher toOnly = TRANSFER_TO.matcher(value);
+        if (toOnly.find()) {
+            putIfPresent(fields, "studentName", cleanStudentName(toOnly.group(1)));
+            putIfPresent(fields, "toBranchName", cleanBranchName(toOnly.group(2)));
+        }
+        return fields;
+    }
+
+    public Map<String, Object> extractBulkTransferFields(String text) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        if (text == null || text.isBlank()) {
+            return fields;
+        }
+        Matcher pair = BULK_TRANSFER_PAIR.matcher(normalize(text));
+        if (pair.find()) {
+            putIfPresent(fields, "fromBranchName", cleanBranchName(pair.group(1)));
+            putIfPresent(fields, "toBranchName", cleanBranchName(pair.group(2)));
+        }
+        return fields;
+    }
+
+    public Map<String, Object> extractBranchCreationFields(String text) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        if (text == null || text.isBlank()) {
+            return fields;
+        }
+        String value = normalize(text);
+
+        Matcher named = Pattern.compile("(?i)\\b(?:named|called)\\s+(.+)$").matcher(value);
+        if (named.find()) {
+            String remainder = named.group(1).trim();
+            String name = remainder;
+            String city = null;
+            int inIndex = remainder.toLowerCase().lastIndexOf(" in ");
+            if (inIndex > 0) {
+                name = remainder.substring(0, inIndex);
+                city = remainder.substring(inIndex + 4);
+            }
+            putIfPresent(fields, "branchName", cleanBranchName(name));
+            putIfPresent(fields, "city", cleanPlace(city));
+            return fields;
+        }
+
+        Matcher inCity = Pattern.compile("(?i)\\bbranch\\s+(?:in|at)\\s+(.+)$").matcher(value);
+        if (inCity.find()) {
+            String city = cleanPlace(inCity.group(1));
+            putIfPresent(fields, "city", city);
+            putIfPresent(fields, "branchName", city);
+            return fields;
+        }
+
+        Matcher trailing = Pattern.compile("(?i)\\b(?:add|create|open|start)\\s+(?:a\\s+)?(?:new\\s+)?branch\\s+(.+)$")
+                .matcher(value);
+        if (trailing.find()) {
+            putIfPresent(fields, "branchName", cleanBranchName(trailing.group(1)));
+        }
+        return fields;
+    }
+
+    public String extractBranchMention(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        String value = normalize(text);
+        String[] patterns = {
+                "(?i)\\b(?:my|our)\\s+(.+?)\\s+branch\\b",
+                "(?i)\\b(?:archive|deactivate|close|restore|reactivate)\\s+"
+                        + "(?:the\\s+|my\\s+|our\\s+)?(.+?)\\s+branch\\b",
+                "(?i)\\bin\\s+(.+?)\\s+branch\\b",
+                "(?i)\\b(?:the|your)\\s+(.+?)\\s+branch\\b"
+        };
+        for (String regex : patterns) {
+            Matcher matcher = Pattern.compile(regex).matcher(value);
+            if (matcher.find()) {
+                String cleaned = cleanBranchName(matcher.group(1));
+                if (cleaned != null && !cleaned.isBlank()) {
+                    return cleaned;
+                }
+            }
+        }
+        return null;
+    }
+
+    public Map<String, Object> extractBranchAddressFields(String text) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        if (text == null || text.isBlank()) {
+            return fields;
+        }
+        String value = normalize(text);
+        putIfPresent(fields, "branchName", extractBranchMention(value));
+
+        Matcher address = ADDRESS_TO.matcher(value);
+        if (address.find()) {
+            String cleaned = normalize(address.group(1));
+            putIfPresent(fields, "address", cleaned);
+        }
+        return fields;
+    }
+
+    public Map<String, Object> extractPhoneUpdateFields(String text) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        if (text == null || text.isBlank()) {
+            return fields;
+        }
+        putIfPresent(fields, "studentName", extractStudentName(text));
+        String contact = extractNewContact(text);
+        if (contact != null) {
+            fields.put("contactNumber", contact);
+        }
+        return fields;
+    }
+
+    public String extractNewContact(String text) {
+        if (text == null) {
+            return null;
+        }
+        String labelled = extractContact(text);
+        if (labelled != null) {
+            return labelled;
+        }
+        Matcher bare = BARE_CONTACT.matcher(text);
+        if (bare.find() && isValidContact(bare.group(1))) {
+            return normalizeContact(bare.group(1));
+        }
+        return null;
+    }
+
+    public String cleanBranchName(String value) {
+        if (value == null) {
+            return null;
+        }
+        String cleaned = normalize(value)
+                .replaceAll("(?i)\\b(?:branch|the|my|our)\\b", " ")
+                .replaceAll("\\s+", " ")
+                .replaceAll("^[-.,;:]+|[-.,;:]+$", "")
+                .trim();
+        return cleaned.isBlank() ? null : cleaned;
+    }
+
+    private String cleanStudentName(String value) {
+        if (value == null) {
+            return null;
+        }
+        String cleaned = cleanName(normalize(value)
+                .replaceAll("(?i)\\b(?:all|eligible|the|students?)\\b", " "));
+        return cleaned.isBlank() ? null : cleaned;
+    }
+
+    private String cleanPlace(String value) {
+        if (value == null) {
+            return null;
+        }
+        String cleaned = normalize(value).replaceAll("[.!]+$", "").trim();
+        return cleaned.isBlank() ? null : cleaned;
+    }
+
+    private void putIfPresent(Map<String, Object> fields, String key, String value) {
+        if (value != null && !value.isBlank()) {
+            fields.put(key, value);
+        }
     }
 }

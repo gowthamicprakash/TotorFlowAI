@@ -1,7 +1,11 @@
 package com.tutorflow.backend.chat;
 
 import com.tutorflow.backend.ai.StudentCommandParser;
+import com.tutorflow.backend.dto.BulkTransferRequest;
+import com.tutorflow.backend.dto.BulkTransferResultDTO;
 import com.tutorflow.backend.dto.StudentDTO;
+import com.tutorflow.backend.dto.TransferStudentRequest;
+import com.tutorflow.backend.entity.StudentStatus;
 import com.tutorflow.backend.entity.Teacher;
 import com.tutorflow.backend.exception.BusinessRuleException;
 import com.tutorflow.backend.service.StudentService;
@@ -49,7 +53,7 @@ public class StudentToolbox {
                 .age(asInteger(payload.get("age")))
                 .build();
 
-        StudentDTO created = studentService.createStudent(dto, teacher);
+        StudentDTO created = studentService.createStudent(dto, teacher, true);
         log.info("event=ai_tool_executed tool=add_student teacherId={} studentId={}",
                 teacher.getId(), created.getId());
         return created;
@@ -59,16 +63,78 @@ public class StudentToolbox {
         return studentService.getAllStudents(teacher);
     }
 
+    public List<StudentDTO> listWithdrawnStudents(Teacher teacher) {
+        return studentService.getWithdrawnStudents(teacher);
+    }
+
+    public List<StudentDTO> listStudentsByBranch(Teacher teacher, Long branchId) {
+        return studentService.getStudentsByBranch(branchId, teacher);
+    }
+
     public List<StudentDTO> findStudents(Teacher teacher, String query) {
-        return studentService.searchStudents(query, teacher);
+        return studentService.searchAllStudents(query, teacher);
+    }
+
+    public StudentDTO getStudent(Teacher teacher, Long studentId) {
+        StudentDTO student = studentService.getStudentById(studentId, teacher);
+        log.info("event=ai_tool_executed tool=get_student teacherId={} studentId={}",
+                teacher.getId(), studentId);
+        return student;
     }
 
     public long countStudents(Teacher teacher) {
         return studentService.countStudents(teacher);
     }
 
+    public long countStudents(Teacher teacher, StudentStatus status) {
+        return status == StudentStatus.ACTIVE
+                ? studentService.countStudents(teacher)
+                : studentService.countStudentsByStatus(status, teacher);
+    }
+
+    public long countStudentsInBranch(Teacher teacher, Long branchId, StudentStatus status) {
+        return studentService.countStudentsInBranch(branchId, status, teacher);
+    }
+
     public List<StudentDTO> findDuplicates(Teacher teacher, String fullName, String contactNumber) {
         return studentService.findDuplicates(teacher, fullName, contactNumber);
+    }
+
+    public StudentDTO withdrawStudent(Teacher teacher, Long studentId) {
+        StudentDTO student = studentService.withdrawStudent(studentId, null, teacher);
+        log.info("event=ai_tool_executed tool=withdraw_student teacherId={} studentId={}",
+                teacher.getId(), studentId);
+        return student;
+    }
+
+    public StudentDTO restoreStudent(Teacher teacher, Long studentId, Long branchId) {
+        StudentDTO student = studentService.restoreStudent(studentId, branchId, teacher);
+        log.info("event=ai_tool_executed tool=restore_student teacherId={} studentId={}",
+                teacher.getId(), studentId);
+        return student;
+    }
+
+    public StudentDTO transferStudent(Teacher teacher, Long studentId, Long destinationBranchId) {
+        StudentDTO student = studentService.transferStudent(studentId,
+                TransferStudentRequest.builder().destinationBranchId(destinationBranchId).build(), teacher);
+        log.info("event=ai_tool_executed tool=transfer_student teacherId={} studentId={} branchId={}",
+                teacher.getId(), studentId, destinationBranchId);
+        return student;
+    }
+
+    public BulkTransferResultDTO transferAllStudents(Teacher teacher, Long fromBranchId, Long toBranchId) {
+        BulkTransferResultDTO result = studentService.bulkTransfer(
+                BulkTransferRequest.builder().fromBranchId(fromBranchId).toBranchId(toBranchId).build(), teacher);
+        log.info("event=ai_tool_executed tool=bulk_transfer teacherId={} from={} to={} count={}",
+                teacher.getId(), fromBranchId, toBranchId, result.getTransferredCount());
+        return result;
+    }
+
+    public StudentDTO updateContactNumber(Teacher teacher, Long studentId, String contactNumber) {
+        StudentDTO student = studentService.updateContactNumber(studentId, contactNumber, teacher);
+        log.info("event=ai_tool_executed tool=update_student_phone teacherId={} studentId={}",
+                teacher.getId(), studentId);
+        return student;
     }
 
     private String asString(Object value) {

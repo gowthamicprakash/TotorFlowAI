@@ -17,10 +17,10 @@ import {
   MessageSquare,
   Wrench,
   UserRound,
+  UserMinus,
+  ArrowRightLeft,
   Plus,
   RefreshCw,
-  Search,
-  ListChecks,
   AlertCircle,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
@@ -41,9 +41,87 @@ const conversationKey = (user) => `${ACTIVE_CONVERSATION_PREFIX}_${user?.teacher
 const SUGGESTIONS = [
   'Add a student named Ananya',
   'Show my students',
-  'Find Ananya',
+  'List withdrawn students',
+  'Show my branches',
   'How many students do I have?',
+  'Create a branch named Indiranagar',
 ];
+
+const STUDENT_INTENTS = new Set([
+  'ADD_STUDENT',
+  'WITHDRAW_STUDENT',
+  'RESTORE_STUDENT',
+  'TRANSFER_STUDENT',
+  'TRANSFER_STUDENTS_BULK',
+  'UPDATE_STUDENT',
+]);
+
+const BRANCH_INTENTS = new Set([
+  'CREATE_BRANCH',
+  'UPDATE_BRANCH_ADDRESS',
+  'ARCHIVE_BRANCH',
+  'RESTORE_BRANCH',
+]);
+
+const CONFIRMATION_LABELS = {
+  ADD_STUDENT: 'add the student',
+  WITHDRAW_STUDENT: 'withdraw the student',
+  RESTORE_STUDENT: 'restore the student',
+  TRANSFER_STUDENT: 'transfer the student',
+  TRANSFER_STUDENTS_BULK: 'transfer the students',
+  ARCHIVE_BRANCH: 'archive the branch',
+  RESTORE_BRANCH: 'restore the branch',
+};
+
+const confirmationLabelFor = (intent) => CONFIRMATION_LABELS[intent] || 'confirm the action';
+
+const recentFor = (metadata, message) => {
+  const intent = metadata?.intent;
+  const student = metadata?.student;
+  const branch = metadata?.branch;
+  switch (intent) {
+    case 'ADD_STUDENT':
+      return {
+        label: 'Student added',
+        detail: student ? `${student.fullName} · ${student.branchName || 'no batch'}` : 'Student record saved',
+      };
+    case 'WITHDRAW_STUDENT':
+      return {
+        label: 'Student withdrawn',
+        detail: student ? `${student.fullName} · record kept` : 'Withdrawal saved',
+      };
+    case 'RESTORE_STUDENT':
+      return {
+        label: 'Student restored',
+        detail: student ? `${student.fullName} · ${student.branchName || 'active'}` : 'Student restored',
+      };
+    case 'TRANSFER_STUDENT':
+      return {
+        label: 'Student transferred',
+        detail: student ? `${student.fullName} · ${student.branchName || 'new branch'}` : 'Transfer recorded',
+      };
+    case 'TRANSFER_STUDENTS_BULK':
+      return {
+        label: 'Bulk transfer',
+        detail: `${metadata.transferredCount ?? 0} students · ${metadata.fromBranch || 'source'} → ${metadata.toBranch || 'destination'}`,
+      };
+    case 'CREATE_BRANCH':
+      return {
+        label: 'Branch created',
+        detail: branch ? `${branch.name} · ${branch.branchCode || 'code assigned'}` : 'Branch record saved',
+      };
+    case 'UPDATE_BRANCH_ADDRESS':
+      return { label: 'Branch updated', detail: branch?.name || 'Branch details saved' };
+    case 'ARCHIVE_BRANCH':
+      return { label: 'Branch archived', detail: branch?.name || 'Branch archived' };
+    case 'RESTORE_BRANCH':
+      return { label: 'Branch restored', detail: branch?.name || 'Branch restored' };
+    case 'UPDATE_STUDENT':
+      return { label: 'Student updated', detail: student?.fullName || 'Profile saved' };
+    default:
+      return { label: 'Action completed', detail: message?.text?.slice(0, 90) || 'Saved by the assistant' };
+  }
+};
 
 const timeNow = () =>
   new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
@@ -76,6 +154,7 @@ const newClientMessageId = () => {
 const mapServerMessage = (raw) => {
   const metadata = raw.metadata || {};
   const outcome = metadata.outcome;
+  const intent = metadata.intent || null;
   const role = raw.role === 'USER' ? 'user' : 'assistant';
   const base = {
     id: `server-${raw.id}`,
@@ -83,6 +162,7 @@ const mapServerMessage = (raw) => {
     text: raw.content,
     time: formatMessageTime(raw.createdAt),
     outcome,
+    intent,
   };
 
   if (role === 'user') {
@@ -91,25 +171,59 @@ const mapServerMessage = (raw) => {
 
   const message = {
     ...base,
-    meta: metadata.intent
-      ? `Backend · ${String(metadata.intent).toLowerCase()}${outcome ? ` · ${String(outcome).toLowerCase()}` : ''}`
+    meta: intent
+      ? `Backend · ${String(intent).toLowerCase()}${outcome ? ` · ${String(outcome).toLowerCase()}` : ''}`
       : undefined,
   };
 
   if (outcome === 'FAILED') {
     message.kind = 'error';
+    return message;
   }
-  if (outcome === 'COMPLETED' && metadata.student) {
+
+  if (intent && STUDENT_INTENTS.has(intent) && metadata.student) {
     message.kind = 'student';
     message.data = metadata.student;
+    message.action = intent;
+    return message;
   }
+
+  if (intent && BRANCH_INTENTS.has(intent) && metadata.branch && typeof metadata.branch === 'object') {
+    message.kind = 'branch';
+    message.data = metadata.branch;
+    message.action = intent;
+    return message;
+  }
+
+  if (intent === 'LIST_BRANCHES' && Array.isArray(metadata.branches) && metadata.branches.length > 0) {
+    message.kind = 'branches';
+    message.data = metadata.branches;
+    return message;
+  }
+
+  if (intent === 'TRANSFER_STUDENTS_BULK' && typeof metadata.transferredCount === 'number') {
+    message.kind = 'transferBulk';
+    message.data = {
+      transferredCount: metadata.transferredCount,
+      fromBranch: metadata.fromBranch,
+      toBranch: metadata.toBranch,
+    };
+    return message;
+  }
+
   if (
-    (metadata.intent === 'LIST_STUDENTS' || metadata.intent === 'FIND_STUDENT') &&
+    ['LIST_STUDENTS', 'FIND_STUDENT', 'LIST_WITHDRAWN_STUDENTS'].includes(intent) &&
     Array.isArray(metadata.students) &&
     metadata.students.length > 0
   ) {
     message.kind = 'students';
     message.data = metadata.students;
+    return message;
+  }
+
+  if (Array.isArray(metadata.candidates) && metadata.candidates.length > 0) {
+    message.kind = 'students';
+    message.data = metadata.candidates;
   }
 
   return message;
@@ -126,14 +240,14 @@ const loadRecent = (key) => {
 
 const toolList = [
   { label: 'Student registry', detail: 'Create with confirmation', icon: UserRound },
-  { label: 'Student lookup', detail: 'Find by name', icon: Search },
-  { label: 'Workspace list', detail: 'All students', icon: ListChecks },
-  { label: 'Student count', detail: 'Trusted totals', icon: Users },
+  { label: 'Student lifecycle', detail: 'Withdraw & restore', icon: UserMinus },
+  { label: 'Branch transfers', detail: 'Move between branches', icon: ArrowRightLeft },
+  { label: 'Branch management', detail: 'Create, archive, restore', icon: Building2 },
   { label: 'Conversation memory', detail: 'Saved history', icon: MessageSquare },
 ];
 
 export default function AiAssistant() {
-  const { user, selectedBranch } = useApp();
+  const { user, selectedBranch, refreshBranches } = useApp();
   const toast = useToast();
 
   const [conversations, setConversations] = useState([]);
@@ -165,7 +279,7 @@ export default function AiAssistant() {
     typeof window !== 'undefined' &&
     Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
 
-  const welcomeText = `Hi ${firstName}! I'm your TutorFlow assistant for ${academy}. I can add a student, list your students, find someone, or count them. Every new record is confirmed with you before it is saved.`;
+  const welcomeText = `Hi ${firstName}! I'm your TutorFlow assistant for ${academy}. I can add, find, withdraw, restore and transfer students, plus create or archive branches. Every write is confirmed with you before it is saved.`;
 
   const lastAssistant = [...messages].reverse().find((message) => message.role === 'assistant');
   const awaitingConfirmation = lastAssistant?.outcome === 'CONFIRMATION';
@@ -407,13 +521,18 @@ export default function AiAssistant() {
       speak(assistantMessage.text);
 
       if (res.data.outcome === 'COMPLETED') {
-        const student = res.data.assistantMessage?.metadata?.student;
-        addRecent(
-          'Student added',
-          student ? `${student.fullName} · ${student.branchName || 'no batch'}` : 'Student record saved'
-        );
-        refreshRefData().catch(() => {});
-        refreshStats();
+        const metadata = res.data.assistantMessage?.metadata || {};
+        const entry = recentFor(metadata, assistantMessage);
+        addRecent(entry.label, entry.detail);
+
+        if (STUDENT_INTENTS.has(metadata.intent)) {
+          refreshRefData().catch(() => {});
+          refreshStats();
+        }
+        if (BRANCH_INTENTS.has(metadata.intent)) {
+          refreshBranches().catch(() => {});
+          refreshRefData().catch(() => {});
+        }
       }
       if (res.data.outcome === 'FAILED') {
         addRecent('Action failed', assistantMessage.text.slice(0, 90), 'Failed');
@@ -627,7 +746,7 @@ export default function AiAssistant() {
                         setInput(event.target.value);
                         if (inputSource !== 'text') setInputSource('text');
                       }}
-                      placeholder="Try “Add a student named Ananya”"
+                      placeholder="Try “Show my students”"
                       className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-4 pr-12 text-xs font-medium text-slate-800 shadow-sm placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                     />
                     <button
@@ -671,10 +790,10 @@ export default function AiAssistant() {
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() => send('Yes, add student')}
+                      onClick={() => send(`Yes, ${confirmationLabelFor(lastAssistant?.intent)}`)}
                       className="rounded-full bg-emerald-600 px-3 py-1 text-[10px] font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
                     >
-                      Yes, add student
+                      Yes, {confirmationLabelFor(lastAssistant?.intent)}
                     </button>
                     <button
                       type="button"

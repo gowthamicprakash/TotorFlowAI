@@ -41,11 +41,29 @@ public class Student {
 
     private String parentOrGuardianName;
 
+    private String email;
+
+    @Column(length = 32)
+    private String gender;
+
+    @Column(length = 500)
+    private String address;
+
     private Integer age;
 
     private LocalDate dateOfBirth;
 
     private LocalDate joiningDate;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    @Builder.Default
+    private StudentStatus status = StudentStatus.ACTIVE;
+
+    private LocalDateTime withdrawnAt;
+
+    @Column(length = 500)
+    private String withdrawalReason;
 
     @Builder.Default
     private Boolean active = true;
@@ -56,5 +74,20 @@ public class Student {
 
     @UpdateTimestamp
     private LocalDateTime updatedAt;
+
+    @PrePersist
+    @PreUpdate
+    void syncLifecycleState() {
+        if (status == null) {
+            status = Boolean.FALSE.equals(active) ? StudentStatus.WITHDRAWN : StudentStatus.ACTIVE;
+        }
+        active = status == StudentStatus.ACTIVE;
+        if (status == StudentStatus.ACTIVE) {
+            withdrawnAt = null;
+            withdrawalReason = null;
+        } else if (withdrawnAt == null) {
+            withdrawnAt = LocalDateTime.now();
+        }
+    }
 }
 

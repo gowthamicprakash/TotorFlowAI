@@ -1,5 +1,6 @@
 package com.tutorflow.backend.dto;
 
+import com.tutorflow.backend.entity.StudentStatus;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.AllArgsConstructor;
@@ -8,6 +9,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Data
 @Builder
@@ -30,9 +32,15 @@ public class StudentDTO {
     private String contactNumber;
 
     private String parentOrGuardianName;
+    private String email;
+    private String gender;
+    private String address;
     private Integer age;
     private LocalDate dateOfBirth;
     private LocalDate joiningDate;
+    private StudentStatus status;
+    private LocalDateTime withdrawnAt;
+    private String withdrawalReason;
     private Boolean active;
 }
 
